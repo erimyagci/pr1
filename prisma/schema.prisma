@@ -1,0 +1,515 @@
+// AI Digital Employee — Phase 1 database schema
+// Multi-tenant SaaS: every business-data table carries tenantId and is
+// always queried scoped to the authenticated user's tenant.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ---------------------------------------------------------------------------
+// Tenancy & Auth
+// ---------------------------------------------------------------------------
+
+model Tenant {
+  id        String   @id @default(cuid())
+  name      String
+  industry  String?
+  website   String?
+  phone     String?
+  email     String?
+  address   String?
+  timezone  String   @default("Europe/Istanbul")
+
+  // Business hours stored as JSON: { mon: {open, close, closed}, ... }
+  businessHours Json?
+
+  onboardingCompleted Boolean @default(false)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  users              User[]
+  customers          Customer[]
+  leads              Lead[]
+  conversations      Conversation[]
+  messages           Message[]
+  services           Service[]
+  faqItems           FaqItem[]
+  knowledgeDocuments KnowledgeDocument[]
+  appointments       Appointment[]
+  agentSettings      AgentSettings?
+  integrations       Integration[]
+  toolCalls          ToolCall[]
+  auditLogs          AuditLog[]
+
+  @@map("tenants")
+}
+
+enum UserRole {
+  OWNER
+  ADMIN
+  STAFF
+}
+
+model User {
+  id           String   @id @default(cuid())
+  tenantId     String
+  tenant       Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  name         String
+  email        String   @unique
+  passwordHash String
+  role         UserRole @default(OWNER)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  assignedLeads         Lead[]         @relation("AssignedLeads")
+  assignedConversations  Conversation[] @relation("AssignedConversations")
+  appointmentsAssigned  Appointment[]  @relation("AssignedProfessional")
+  auditLogs             AuditLog[]
+  passwordResetTokens   PasswordResetToken[]
+
+  @@index([tenantId])
+  @@map("users")
+}
+
+model PasswordResetToken {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  token     String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@map("password_reset_tokens")
+}
+
+// ---------------------------------------------------------------------------
+// CRM: Customers & Leads
+// ---------------------------------------------------------------------------
+
+model Customer {
+  id       String @id @default(cuid())
+  tenantId String
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  name  String?
+  phone String?
+  email String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  leads         Lead[]
+  conversations Conversation[]
+  appointments  Appointment[]
+
+  @@index([tenantId])
+  @@index([tenantId, phone])
+  @@index([tenantId, email])
+  @@map("customers")
+}
+
+enum LeadSource {
+  WHATSAPP
+  WEB
+  INSTAGRAM
+  MANUAL
+  OTHER
+}
+
+enum LeadStatus {
+  NEW
+  CONTACTED
+  QUALIFIED
+  HOT
+  APPOINTMENT_BOOKED
+  WON
+  LOST
+}
+
+model Lead {
+  id       String @id @default(cuid())
+  tenantId String
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  customerId String?
+  customer   Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
+
+  name               String?
+  phone              String?
+  email              String?
+  source             LeadSource @default(WEB)
+  interestedService  String?
+  customerIntent     String?
+
+  score  Int        @default(0)
+  status LeadStatus @default(NEW)
+
+  assignedEmployeeId String?
+  assignedEmployee   User? @relation("AssignedLeads", fields: [assignedEmployeeId], references: [id], onDelete: SetNull)
+
+  notes             String?
+  appointmentStatus String?
+
+  lastInteractionAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  conversations Conversation[]
+  appointments  Appointment[]
+
+  @@index([tenantId])
+  @@index([tenantId, status])
+  @@map("leads")
+}
+
+// ---------------------------------------------------------------------------
+// Conversations & Messages
+// ---------------------------------------------------------------------------
+
+enum ConversationChannel {
+  WHATSAPP
+  WEB
+  INSTAGRAM
+  FACEBOOK
+  EMAIL
+  VOICE
+}
+
+enum ConversationStatus {
+  AI
+  HUMAN
+  RESOLVED
+}
+
+enum ConversationStage {
+  GREETING
+  INTENT_DISCOVERY
+  INFORMATION
+  QUALIFICATION
+  LEAD_CAPTURE
+  APPOINTMENT_INTENT
+  APPOINTMENT_BOOKING
+  FOLLOW_UP
+  HUMAN_HANDOFF
+  RESOLUTION
+}
+
+model Conversation {
+  id       String @id @default(cuid())
+  tenantId String
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  customerId String?
+  customer   Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
+
+  leadId String?
+  lead   Lead?   @relation(fields: [leadId], references: [id], onDelete: SetNull)
+
+  channel ConversationChannel @default(WEB)
+  status  ConversationStatus  @default(AI)
+  stage   ConversationStage   @default(GREETING)
+
+  assignedUserId String?
+  assignedUser   User? @relation("AssignedConversations", fields: [assignedUserId], references: [id], onDelete: SetNull)
+
+  aiPaused Boolean @default(false)
+
+  lastMessageAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  messages Message[]
+
+  @@index([tenantId])
+  @@index([tenantId, status])
+  @@map("conversations")
+}
+
+enum MessageSender {
+  CUSTOMER
+  AI
+  HUMAN
+  SYSTEM
+}
+
+model Message {
+  id             String       @id @default(cuid())
+  tenantId       String
+  tenant         Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  conversationId String
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  sender  MessageSender
+  content String
+
+  createdAt DateTime @default(now())
+
+  @@index([tenantId])
+  @@index([conversationId])
+  @@map("messages")
+}
+
+// ---------------------------------------------------------------------------
+// Knowledge Base
+// ---------------------------------------------------------------------------
+
+model Service {
+  id       String @id @default(cuid())
+  tenantId String
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  name          String
+  description   String?
+  startingPrice Decimal? @db.Decimal(10, 2)
+  duration      String?
+  notes         String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([tenantId])
+  @@map("services")
+}
+
+model FaqItem {
+  id       String @id @default(cuid())
+  tenantId String
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  question String
+  answer   String
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([tenantId])
+  @@map("faq_items")
+}
+
+enum DocumentStatus {
+  PENDING
+  PROCESSING
+  READY
+  FAILED
+}
+
+model KnowledgeDocument {
+  id       String @id @default(cuid())
+  tenantId String
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  fileName String
+  fileType String
+  fileUrl  String?
+  status   DocumentStatus @default(PENDING)
+
+  // Chunked + embedded content for retrieval, populated in a later phase.
+  chunks KnowledgeChunk[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([tenantId])
+  @@map("knowledge_documents")
+}
+
+model KnowledgeChunk {
+  id         String            @id @default(cuid())
+  documentId String
+  document   KnowledgeDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  content   String
+  embedding Json?
+
+  createdAt DateTime @default(now())
+
+  @@index([documentId])
+  @@map("knowledge_chunks")
+}
+
+// ---------------------------------------------------------------------------
+// Appointments
+// ---------------------------------------------------------------------------
+
+enum AppointmentStatus {
+  REQUESTED
+  CONFIRMED
+  COMPLETED
+  CANCELLED
+  NO_SHOW
+}
+
+model Appointment {
+  id       String @id @default(cuid())
+  tenantId String
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  customerId String?
+  customer   Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
+
+  leadId String?
+  lead   Lead?   @relation(fields: [leadId], references: [id], onDelete: SetNull)
+
+  service  String?
+  date     DateTime
+  duration Int?     @default(30)
+  status   AppointmentStatus @default(REQUESTED)
+  notes    String?
+
+  assignedProfessionalId String?
+  assignedProfessional   User? @relation("AssignedProfessional", fields: [assignedProfessionalId], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([tenantId])
+  @@index([tenantId, date])
+  @@map("appointments")
+}
+
+// ---------------------------------------------------------------------------
+// AI Employee settings
+// ---------------------------------------------------------------------------
+
+enum AgentTone {
+  PROFESSIONAL
+  FRIENDLY
+  PREMIUM
+  INFORMATIVE
+}
+
+model AgentSettings {
+  id       String @id @default(cuid())
+  tenantId String @unique
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  agentName String    @default("AI Employee")
+  greeting  String?
+  signature String?
+  tone      AgentTone @default(PROFESSIONAL)
+  language  String    @default("tr")
+
+  // Captured during onboarding to steer the AI Employee's behaviour.
+  servicesDescription        String?
+  targetCustomerDescription  String?
+
+  // Behaviour toggles
+  askQualificationQuestions Boolean @default(true)
+  offerAppointments         Boolean @default(true)
+  createLeadsAutomatically  Boolean @default(true)
+  humanHandoffEnabled       Boolean @default(true)
+  maxFollowUpCount          Int     @default(3)
+  handoffInstructions       String?
+
+  // Permissions
+  canAnswerQuestions   Boolean @default(true)
+  canCreateLeads       Boolean @default(true)
+  canUpdateLeads       Boolean @default(true)
+  canBookAppointments  Boolean @default(true)
+  canGiveDiscounts     Boolean @default(false)
+  canMakeFinancialCommitments Boolean @default(false)
+  canGiveMedicalAdvice Boolean @default(false)
+  canChangePricing     Boolean @default(false)
+  canDeleteRecords     Boolean @default(false)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("agent_settings")
+}
+
+// ---------------------------------------------------------------------------
+// Integrations
+// ---------------------------------------------------------------------------
+
+enum IntegrationType {
+  WHATSAPP
+  GOOGLE_CALENDAR
+  WEB_CHAT
+  INSTAGRAM
+  FACEBOOK
+  EMAIL
+  CRM
+}
+
+enum IntegrationStatus {
+  NOT_CONNECTED
+  CONNECTED
+  DISABLED
+}
+
+model Integration {
+  id       String @id @default(cuid())
+  tenantId String
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  type   IntegrationType
+  status IntegrationStatus @default(NOT_CONNECTED)
+
+  // Secrets (tokens, keys) are never sent to the client — server-only.
+  config Json?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([tenantId, type])
+  @@index([tenantId])
+  @@map("integrations")
+}
+
+// ---------------------------------------------------------------------------
+// AI tool call log & audit log
+// ---------------------------------------------------------------------------
+
+enum ToolCallStatus {
+  SUCCESS
+  FAILED
+  DENIED
+}
+
+model ToolCall {
+  id       String @id @default(cuid())
+  tenantId String
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  conversationId String?
+  toolName       String
+  input          Json?
+  output         Json?
+  status         ToolCallStatus @default(SUCCESS)
+
+  createdAt DateTime @default(now())
+
+  @@index([tenantId])
+  @@map("tool_calls")
+}
+
+model AuditLog {
+  id       String @id @default(cuid())
+  tenantId String
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  userId String?
+  user   User?   @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  action   String
+  entity   String?
+  entityId String?
+  metadata Json?
+
+  createdAt DateTime @default(now())
+
+  @@index([tenantId])
+  @@map("audit_logs")
+}
