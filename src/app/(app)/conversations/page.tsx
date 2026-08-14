@@ -1,23 +1,16 @@
 import { MessagesSquare } from "lucide-react";
 
-import { requireOnboardedSession } from "@/lib/session";
-import { PageHeader } from "@/components/app/page-header";
-import { EmptyState } from "@/components/ui/empty-state";
-
-export default async function ConversationsPage() {
-  await requireOnboardedSession();
-
+export default function ConversationsIndexPage() {
   return (
-    <div>
-      <PageHeader
-        title="Conversations"
-        description="A shared inbox for every conversation your AI Employee handles."
-      />
-      <EmptyState
-        icon={<MessagesSquare size={22} strokeWidth={2} />}
-        title="No conversations yet"
-        description="Once a customer messages you through Web Chat or WhatsApp, the conversation will show up here with full history and lead details."
-      />
+    <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
+      <div className="flex h-12 w-12 items-center justify-center rounded-full bg-brand-light text-brand-dark">
+        <MessagesSquare size={22} strokeWidth={2} />
+      </div>
+      <h2 className="text-base font-semibold text-slate-900">Select a conversation</h2>
+      <p className="max-w-sm text-sm text-muted">
+        Choose a conversation from the list, or start a new one to see the full thread, customer
+        details and AI Employee controls here.
+      </p>
     </div>
   );
 }

@@ -150,6 +150,10 @@ model Lead {
   interestedService  String?
   customerIntent     String?
 
+  // Discrete signals feeding the rules-based lead score (section 9 of the spec).
+  askedAboutPricing    Boolean @default(false)
+  matchesTargetProfile Boolean @default(false)
+
   score  Int        @default(0)
   status LeadStatus @default(NEW)
 
