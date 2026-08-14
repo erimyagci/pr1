@@ -228,6 +228,10 @@ model Conversation {
 
   aiPaused Boolean @default(false)
 
+  // Google Gemini Interactions API resource id — chains multi-turn state
+  // server-side at the provider, so we don't have to replay full history.
+  lastInteractionId String?
+
   lastMessageAt DateTime?
 
   createdAt DateTime @default(now())

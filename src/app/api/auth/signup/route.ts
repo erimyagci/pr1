@@ -5,7 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { signupSchema } from "@/lib/auth-schemas";
 
 const DEFAULT_INTEGRATIONS = [
-  { type: "WEB_CHAT" as const, status: "DISABLED" as const },
+  { type: "WEB_CHAT" as const, status: "CONNECTED" as const },
   { type: "WHATSAPP" as const, status: "NOT_CONNECTED" as const },
   { type: "GOOGLE_CALENDAR" as const, status: "NOT_CONNECTED" as const },
 ];
